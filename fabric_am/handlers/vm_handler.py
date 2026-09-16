@@ -1321,6 +1321,10 @@ class VMHandler(HandlerBase):
             extra_vars[AmConstants.NODE_SET] = node_set
 
         if bdf is not None:
+            # (GHSA-29qx-3cjq-jm47): Validate PCI addresses 
+            for addr in bdf:
+                if not isinstance(addr, str) or not re.fullmatch(r"[0-9A-Fa-f.:]+", addr):
+                    raise VmHandlerException(f"Invalid PCI address: {addr}")
             extra_vars[AmConstants.PCI_BDF] = bdf
 
         return Utils.execute_ansible(inventory_path=inventory_path, playbook_path=playbook_path_full,
