@@ -1296,6 +1296,54 @@ class VMHandler(HandlerBase):
             result.append(octet)
         return result
 
+    # A single non-negative integer, e.g. vCPU "3" or NUMA node "1"
+    _INT_PATTERN = re.compile(r"\d{1,5}")
+    # A libvirt cpuset: comma separated CPUs/ranges with optional exclusions, e.g. "4", "0-3,8", "0-7,^2"
+    _CPUSET_PATTERN = re.compile(r"\^?\d{1,5}(-\d{1,5})?(,\^?\d{1,5}(-\d{1,5})?)*")
+    # PCI address with optional domain, e.g. "0000:25:00.0" or "25:00.0"
+    _BDF_PATTERN = re.compile(r"([0-9a-fA-F]{4}:)?[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-7]")
+
+    @staticmethod
+    def _validate_value(*, value, pattern: re.Pattern, field: str) -> str:
+        if isinstance(value, bool) or not isinstance(value, (str, int)):
+            raise VmHandlerException(f"Invalid {field}: {value!r}")
+        value = str(value).strip()
+        if not pattern.fullmatch(value):
+            raise VmHandlerException(f"Invalid {field}: {value!r}")
+        return value
+
+    @staticmethod
+    def validate_vcpu_cpu_map(*, vcpu_cpu_map) -> List[Dict[str, str]]:
+        if not isinstance(vcpu_cpu_map, list) or not len(vcpu_cpu_map):
+            raise VmHandlerException(f"Invalid vcpu_cpu_map: {vcpu_cpu_map!r}")
+        result = []
+        for entry in vcpu_cpu_map:
+            if not isinstance(entry, dict):
+                raise VmHandlerException(f"Invalid vcpu_cpu_map entry: {entry!r}")
+            result.append({
+                "vcpu": VMHandler._validate_value(value=entry.get("vcpu"), pattern=VMHandler._INT_PATTERN,
+                                                  field="vcpu"),
+                "cpu": VMHandler._validate_value(value=entry.get("cpu"), pattern=VMHandler._CPUSET_PATTERN,
+                                                 field="cpu")
+            })
+        return result
+
+    @staticmethod
+    def validate_node_set(*, node_set) -> List[str]:
+        if not isinstance(node_set, list) or not len(node_set):
+            raise VmHandlerException(f"Invalid node_set: {node_set!r}")
+        return [VMHandler._validate_value(value=n, pattern=VMHandler._INT_PATTERN, field="node_set entry")
+                for n in node_set]
+
+    @staticmethod
+    def validate_bdf_list(*, bdf) -> List[str]:
+        if isinstance(bdf, str):
+            bdf = [bdf]
+        if not isinstance(bdf, list) or not len(bdf):
+            raise VmHandlerException(f"Invalid PCI address list: {bdf!r}")
+        return [VMHandler._validate_value(value=b, pattern=VMHandler._BDF_PATTERN, field="PCI address")
+                for b in bdf]
+
     def __perform_virsh_server_action(self, *, playbook_path: str, inventory_path: str, worker_node_name: str,
                                       instance_name: str, operation: str, vcpu_cpu_map: List[Dict[str, str]] = None,
                                       node_set: List[str] = None, bdf: List[str] = None):
@@ -1314,18 +1362,16 @@ class VMHandler(HandlerBase):
                       AmConstants.KVM_GUEST_NAME: instance_name,
                       AmConstants.WORKER_NODE_NAME: worker_node_name}
 
+        # GHSA-29qx-3cjq-jm47: these values come from the POA caller and reach a shell on the worker,
+        # so only accept the formats the tools understand and rebuild clean values from them.
         if vcpu_cpu_map is not None:
-            extra_vars[AmConstants.VCPU_CPU_MAP] = vcpu_cpu_map
+            extra_vars[AmConstants.VCPU_CPU_MAP] = self.validate_vcpu_cpu_map(vcpu_cpu_map=vcpu_cpu_map)
 
         if node_set is not None:
-            extra_vars[AmConstants.NODE_SET] = node_set
+            extra_vars[AmConstants.NODE_SET] = self.validate_node_set(node_set=node_set)
 
         if bdf is not None:
-            # (GHSA-29qx-3cjq-jm47): Validate PCI addresses 
-            for addr in bdf:
-                if not isinstance(addr, str) or not re.fullmatch(r"[0-9A-Fa-f.:]+", addr):
-                    raise VmHandlerException(f"Invalid PCI address: {addr}")
-            extra_vars[AmConstants.PCI_BDF] = bdf
+            extra_vars[AmConstants.PCI_BDF] = self.validate_bdf_list(bdf=bdf)
 
         return Utils.execute_ansible(inventory_path=inventory_path, playbook_path=playbook_path_full,
                                      extra_vars=extra_vars, logger=self.get_logger())
