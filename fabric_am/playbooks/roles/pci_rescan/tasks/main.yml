@@ -2,12 +2,13 @@
 # /tasks/main.yml
 #
 - name: Run pcie_disable_fatal.sh for each PCI device and its sibling multifunctions
+  # GHSA-29qx-3cjq-jm47: bdf comes from the POA caller; quote it so it can never run as shell.
   # Keep the domain carried by the BDF instead of assuming 0000; a host with more than one PCI
   # domain has the same bus:slot in each of them, so hardcoding 0000 targets the wrong device.
   shell: |
     set -x
-    device_domain="{{ item | regex_search('^[0-9a-fA-F]{4}:') | default('0000:', true) }}"
-    device_base="{{ item | regex_replace('^[0-9a-fA-F]{4}:', '') | regex_replace('[0-9]+$', '') }}"
+    device_domain={{ item | regex_search('^[0-9a-fA-F]{4}:') | default('0000:', true) | quote }}
+    device_base={{ item | regex_replace('^[0-9a-fA-F]{4}:', '') | regex_replace('[0-9]+$', '') | quote }}
     for devpath in /sys/bus/pci/devices/${device_domain}${device_base}*; do
       [ -e "$devpath" ] || continue
       full_devname="$(basename "$devpath")"      # e.g., 0000:25:00.0
@@ -30,8 +31,8 @@
   # Same as above: honour the domain in the BDF rather than assuming 0000.
   shell: |
     set -x
-    device_domain="{{ item | regex_search('^[0-9a-fA-F]{4}:') | default('0000:', true) }}"
-    device_base="{{ item | regex_replace('^[0-9a-fA-F]{4}:', '') | regex_replace('[0-9]+$', '') }}"
+    device_domain={{ item | regex_search('^[0-9a-fA-F]{4}:') | default('0000:', true) | quote }}
+    device_base={{ item | regex_replace('^[0-9a-fA-F]{4}:', '') | regex_replace('[0-9]+$', '') | quote }}
     for devpath in /sys/bus/pci/devices/${device_domain}${device_base}*; do
       [ -e "$devpath" ] || continue
       full_devname="$(basename "$devpath")"      # e.g., 0000:25:00.0
