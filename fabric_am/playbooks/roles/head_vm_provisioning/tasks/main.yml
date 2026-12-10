@@ -112,8 +112,15 @@
   with_items:
     - "{{ result['openstack_servers'] }}"
 
+# The VM name carries the name the user gave the node. Pass it as an argument of its own, never
+# through a shell, and after "--" so that it cannot be taken for an option.
 - name: perform an action on VM
-  ansible.builtin.shell:
-    openstack server {{ operation }} {{ vmname }}
+  ansible.builtin.command:
+    argv:
+      - openstack
+      - server
+      - "{{ operation }}"
+      - "--"
+      - "{{ vmname }}"
   when: operation == 'stop' or operation == 'start' or operation == 'reboot'
 
