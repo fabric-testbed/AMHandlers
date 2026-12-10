@@ -321,10 +321,17 @@ class VMHandler(HandlerBase):
                 raise VmHandlerException(f"Unsupported {operation}")
 
         except Exception as e:
-            result = {Constants.PROPERTY_TARGET_NAME: Constants.TARGET_DELETE,
+            poa_data = data if isinstance(data, dict) else {}
+            result = {Constants.PROPERTY_TARGET_NAME: Constants.TARGET_POA,
                       Constants.PROPERTY_TARGET_RESULT_CODE: Constants.RESULT_CODE_EXCEPTION,
                       Constants.PROPERTY_ACTION_SEQUENCE_NUMBER: 0,
-                      Constants.PROPERTY_EXCEPTION_MESSAGE: e}
+                      Constants.PROPERTY_EXCEPTION_MESSAGE: e,
+                      # The authority answers the POA named here.
+                      Constants.PROPERTY_POA_INFO: {
+                          "operation": poa_data.get("operation"),
+                          "poa_id": poa_data.get("poa_id"),
+                          "code": Constants.RESULT_CODE_EXCEPTION
+                      }}
             self.get_logger().error(e)
             self.get_logger().error(traceback.format_exc())
         finally:
