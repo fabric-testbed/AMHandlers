@@ -164,7 +164,15 @@ class OessHandler(HandlerBase):
         return result, unit
 
     def modify(self, unit: ConfigToken) -> Tuple[dict, ConfigToken]:
-        raise OessHandlerException(f"OessNetworkServiceSliver modify action is not supported yet...")
+        """
+        Not supported. Reported as a failed modify, so that the request gets an answer.
+        """
+        self.get_logger().error(f"Modify is not supported for OESS network services: unit: {unit}")
+        result = {Constants.PROPERTY_TARGET_NAME: Constants.TARGET_MODIFY,
+                  Constants.PROPERTY_TARGET_RESULT_CODE: Constants.RESULT_CODE_EXCEPTION,
+                  Constants.PROPERTY_ACTION_SEQUENCE_NUMBER: 0,
+                  Constants.PROPERTY_EXCEPTION_MESSAGE: "OessNetworkServiceSliver modify action is not supported yet..."}
+        return result, unit
 
     def __cleanup(self, *, sliver: NetworkServiceSliver, unit_id: str, raise_exception: bool = False):
         if sliver.get_labels() is None or sliver.get_labels().local_name is None:
@@ -426,6 +434,18 @@ class OessHandler(HandlerBase):
 
     def poa(self, unit: ConfigToken, data: dict) -> Tuple[dict, ConfigToken]:
         """
-        Not implemented
+        Not supported. Reported as a failed POA, so that the request gets an answer.
         """
-        pass
+        self.get_logger().error(f"POA is not supported for OESS network services: unit: {unit}")
+        data = data if isinstance(data, dict) else {}
+        result = {Constants.PROPERTY_TARGET_NAME: Constants.TARGET_POA,
+                  Constants.PROPERTY_TARGET_RESULT_CODE: Constants.RESULT_CODE_EXCEPTION,
+                  Constants.PROPERTY_ACTION_SEQUENCE_NUMBER: 0,
+                  Constants.PROPERTY_EXCEPTION_MESSAGE: "POA is not supported for OESS network services",
+                  # The authority answers the POA named here.
+                  Constants.PROPERTY_POA_INFO: {
+                      "operation": data.get("operation"),
+                      "poa_id": data.get("poa_id"),
+                      "code": Constants.RESULT_CODE_EXCEPTION
+                  }}
+        return result, unit
