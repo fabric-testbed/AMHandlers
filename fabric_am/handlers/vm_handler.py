@@ -94,9 +94,24 @@ class VMHandler(HandlerBase):
                 result.append(candidate)
         return result
 
-    def get_ansible_python_interpreter(self) -> str:
-        return self.get_config()[AmConstants.ANSIBLE_SECTION][
-                AmConstants.ANSIBLE_PYTHON_INTERPRETER]
+    def get_ansible_python_interpreter(self) -> Optional[str]:
+        """
+        Python configured for Ansible to run modules with on the head node and workers, if any
+        """
+        ansible_config = self.get_config().get(AmConstants.ANSIBLE_SECTION) or {}
+        return ansible_config.get(AmConstants.ANSIBLE_PYTHON_INTERPRETER) or None
+
+    def __execute_ansible(self, *, inventory_path: Optional[str], **kwargs):
+        """
+        Run a playbook with Utils.execute_ansible. Plays on the head node and workers (with an inventory)
+        use the configured Python; plays on a VM (no inventory) use the VM's own Python, which Ansible
+        discovers.
+        """
+        ansible_python_interpreter = None
+        if inventory_path is not None:
+            ansible_python_interpreter = self.get_ansible_python_interpreter()
+        return Utils.execute_ansible(inventory_path=inventory_path,
+                                     ansible_python_interpreter=ansible_python_interpreter, **kwargs)
 
     def clean_restart(self):
         self.get_logger().debug("Clean restart - begin")
@@ -106,7 +121,7 @@ class VMHandler(HandlerBase):
             cleanup_playbook = f"{playbook_path}/{cleanup_section[AmConstants.CLEAN_ALL]}"
             inventory_path = self.get_config()[AmConstants.PLAYBOOK_SECTION][AmConstants.PB_INVENTORY]
             extra_vars = {AmConstants.OPERATION: AmConstants.OP_DELETE_ALL}
-            Utils.execute_ansible(inventory_path=inventory_path, playbook_path=cleanup_playbook,
+            self.__execute_ansible(inventory_path=inventory_path, playbook_path=cleanup_playbook,
                                   extra_vars=extra_vars, logger=self.get_logger())
         except Exception as e:
             self.get_logger().error(f"Failure to clean up existing VMs: {e}")
@@ -699,7 +714,7 @@ class VMHandler(HandlerBase):
             AmConstants.INIT_SCRIPT: init_script,
             AmConstants.USER_DATA: user_data
         }
-        ok = Utils.execute_ansible(inventory_path=inventory_path, playbook_path=playbook_path, extra_vars=extra_vars,
+        ok = self.__execute_ansible(inventory_path=inventory_path, playbook_path=playbook_path, extra_vars=extra_vars,
                                    logger=self.get_logger())
 
         server = ok.get(AmConstants.SERVER, None)
@@ -739,7 +754,7 @@ class VMHandler(HandlerBase):
         for i in range(delete_retries):
             try:
                 self.get_logger().debug(f"Delete attempt # {i}")
-                Utils.execute_ansible(inventory_path=inventory_path, playbook_path=playbook_path,
+                self.__execute_ansible(inventory_path=inventory_path, playbook_path=playbook_path,
                                       extra_vars=extra_vars, logger=self.get_logger())
                 time.sleep(5)
                 break
@@ -763,7 +778,7 @@ class VMHandler(HandlerBase):
         for i in range(delete_retries):
             try:
                 self.get_logger().debug(f"Delete via libvirt attempt # {i}")
-                Utils.execute_ansible(inventory_path=inventory_path, playbook_path=full_playbook_path,
+                self.__execute_ansible(inventory_path=inventory_path, playbook_path=full_playbook_path,
                                       extra_vars=extra_vars, logger=self.get_logger())
                 time.sleep(5)
                 break
@@ -780,7 +795,7 @@ class VMHandler(HandlerBase):
             AmConstants.KVM_GUEST_NAME: sliver.get_label_allocations().instance
         }
         try:
-            Utils.execute_ansible(inventory_path=inventory_path, playbook_path=full_playbook_path,
+            self.__execute_ansible(inventory_path=inventory_path, playbook_path=full_playbook_path,
                                   extra_vars=extra_vars, logger=self.get_logger())
         except Exception as e:
             self.get_logger().warning(f'List VM post deletion failed')
@@ -804,7 +819,7 @@ class VMHandler(HandlerBase):
             extra_vars = {AmConstants.OPERATION: AmConstants.OP_ATTACH_FIP,
                           AmConstants.VM_NAME: vmname}
 
-            ok = Utils.execute_ansible(inventory_path=inventory_path, playbook_path=playbook_path,
+            ok = self.__execute_ansible(inventory_path=inventory_path, playbook_path=playbook_path,
                                        extra_vars=extra_vars, logger=self.get_logger())
 
             if self.test_mode:
@@ -865,7 +880,7 @@ class VMHandler(HandlerBase):
             self.get_logger().info(f"Executing playbook {playbook_path} to mount volume: "
                                    f"{component.label_allocations.device_name} "
                                    f"on: {mgmt_ip}")
-            Utils.execute_ansible(inventory_path=None, playbook_path=playbook_path, extra_vars=extra_vars,
+            self.__execute_ansible(inventory_path=None, playbook_path=playbook_path, extra_vars=extra_vars,
                                   sources=f"{mgmt_ip},", private_key_file=admin_ssh_key, logger=self.get_logger())
 
         except Exception as e:
@@ -886,7 +901,7 @@ class VMHandler(HandlerBase):
             if attach:
                 extra_vars[AmConstants.OPERATION] = AmConstants.OP_ATTACH
 
-            ok = Utils.execute_ansible(inventory_path=inventory_path, playbook_path=playbook_path,
+            ok = self.__execute_ansible(inventory_path=inventory_path, playbook_path=playbook_path,
                                        extra_vars=extra_vars, logger=self.get_logger())
             attachments = ok.get(AmConstants.ATTACHMENTS, None)
             if attachments is not None:
@@ -918,7 +933,7 @@ class VMHandler(HandlerBase):
                       AmConstants.VM_NAME: f'{device_name}-{vm_name}',
                       AmConstants.PORT_NAME: f'{device_name}-{vm_name}-{vm_name}-{ifs_name}'}
 
-        return Utils.execute_ansible(inventory_path=inventory_path, playbook_path=playbook_path, extra_vars=extra_vars,
+        return self.__execute_ansible(inventory_path=inventory_path, playbook_path=playbook_path, extra_vars=extra_vars,
                                      logger=self.get_logger())
 
     def __attach_detach_multiple_function_pci(self, *, playbook_path: str, inventory_path: str, host: str,
@@ -994,7 +1009,7 @@ class VMHandler(HandlerBase):
                 AmConstants.PCI_BUS: f"0x{matches[2]}",
                 AmConstants.PCI_SLOT: f"0x{matches[3]}"
             }
-            ok = Utils.execute_ansible(inventory_path=inventory_path, playbook_path=full_playbook_path,
+            ok = self.__execute_ansible(inventory_path=inventory_path, playbook_path=full_playbook_path,
                                        extra_vars=extra_vars, host=host, host_vars=host_vars, logger=self.get_logger())
 
             # In case of Attach, determine the PCI device id from inside the VM
@@ -1159,7 +1174,7 @@ class VMHandler(HandlerBase):
                     mac = ns.interface_info.interfaces[interface_names[idx]].label_allocations.mac.lower()
                     host_vars[AmConstants.MAC] = mac
 
-                ok = Utils.execute_ansible(inventory_path=inventory_path, playbook_path=full_playbook_path,
+                ok = self.__execute_ansible(inventory_path=inventory_path, playbook_path=full_playbook_path,
                                            extra_vars=extra_vars, host=worker_node, host_vars=host_vars,
                                            logger=self.get_logger())
 
@@ -1225,7 +1240,7 @@ class VMHandler(HandlerBase):
             self.get_logger().info(f"Device List Size: {len(pci_device_list)} List: {pci_device_list}")
             for device in pci_device_list:
                 extra_vars[AmConstants.DEVICE] = device
-                Utils.execute_ansible(inventory_path=inventory_path, playbook_path=full_playbook_path,
+                self.__execute_ansible(inventory_path=inventory_path, playbook_path=full_playbook_path,
                                       extra_vars=extra_vars, logger=self.get_logger())
         except Exception as e:
             self.get_logger().error(f"Error occurred cleaning device: {component}")
@@ -1380,7 +1395,7 @@ class VMHandler(HandlerBase):
         if bdf is not None:
             extra_vars[AmConstants.PCI_BDF] = self.validate_bdf_list(bdf=bdf)
 
-        return Utils.execute_ansible(inventory_path=inventory_path, playbook_path=playbook_path_full,
+        return self.__execute_ansible(inventory_path=inventory_path, playbook_path=playbook_path_full,
                                      extra_vars=extra_vars, logger=self.get_logger())
 
     def __perform_os_server_action(self, *, playbook_path: str, inventory_path: str, vm_name: str, unit_id: str,
@@ -1398,7 +1413,7 @@ class VMHandler(HandlerBase):
 
         extra_vars = {AmConstants.OPERATION: action,
                       AmConstants.VM_NAME: vm_name}
-        return Utils.execute_ansible(inventory_path=inventory_path, playbook_path=playbook_path, extra_vars=extra_vars,
+        return self.__execute_ansible(inventory_path=inventory_path, playbook_path=playbook_path, extra_vars=extra_vars,
                                      logger=self.get_logger())
 
     def __get_default_user(self, *, image: str) -> str:
@@ -1497,7 +1512,7 @@ class VMHandler(HandlerBase):
             # Grab the SSH Key
             admin_ssh_key = self.get_config()[AmConstants.PLAYBOOK_SECTION][AmConstants.ADMIN_SSH_KEY]
 
-            Utils.execute_ansible(inventory_path=None, playbook_path=playbook_path, extra_vars=extra_vars,
+            self.__execute_ansible(inventory_path=None, playbook_path=playbook_path, extra_vars=extra_vars,
                                   sources=f"{mgmt_ip},", private_key_file=admin_ssh_key, user=user,
                                   logger=self.get_logger())
         except Exception as e:
@@ -1538,7 +1553,7 @@ class VMHandler(HandlerBase):
             # Grab the SSH Key
             admin_ssh_key = self.get_config()[AmConstants.PLAYBOOK_SECTION][AmConstants.ADMIN_SSH_KEY]
 
-            return Utils.execute_ansible(inventory_path=None, playbook_path=playbook_path, extra_vars=extra_vars,
+            return self.__execute_ansible(inventory_path=None, playbook_path=playbook_path, extra_vars=extra_vars,
                                          sources=f"{mgmt_ip},", private_key_file=admin_ssh_key, user=user,
                                          logger=self.get_logger())
         except Exception as e:
@@ -1997,7 +2012,7 @@ class VMHandler(HandlerBase):
             # Grab the SSH Key
             admin_ssh_key = self.get_config()[AmConstants.PLAYBOOK_SECTION][AmConstants.ADMIN_SSH_KEY]
 
-            Utils.execute_ansible(inventory_path=None, playbook_path=playbook_path, extra_vars=extra_vars,
+            self.__execute_ansible(inventory_path=None, playbook_path=playbook_path, extra_vars=extra_vars,
                                   sources=f"{mgmt_ip},", private_key_file=admin_ssh_key, user=user,
                                   logger=self.get_logger())
 
