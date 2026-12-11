@@ -329,7 +329,7 @@ class Utils:
     @staticmethod
     def execute_ansible(*, inventory_path: str, playbook_path: str, extra_vars: dict, logger: logging.Logger,
                         sources: str = None, private_key_file: str = None, host_vars: dict = None,
-                        host: str = None, user: str = None):
+                        host: str = None, user: str = None, ansible_python_interpreter: str = None):
         """
         Execute ansible
         :param inventory_path: inventory location
@@ -341,11 +341,14 @@ class Utils:
         :param host_vars: host vars
         :param host: host
         :param user: user
+        :param ansible_python_interpreter: Python for Ansible to run modules with on the target hosts;
+                                           None lets Ansible discover one
 
         :return OK results
         :raises Exception in case of failure
         """
-        ansible_helper = AnsibleHelper(inventory_path=inventory_path, logger=logger, sources=sources)
+        ansible_helper = AnsibleHelper(inventory_path=inventory_path, logger=logger, sources=sources,
+                                       ansible_python_interpreter=ansible_python_interpreter)
 
         ansible_helper.set_extra_vars(extra_vars=extra_vars)
 
