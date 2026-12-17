@@ -26,8 +26,14 @@
 # Create a callback plugin so we can capture the output
 import os
 import traceback
+import warnings
 from enum import Enum
 from typing import Tuple, List
+
+# cryptography 51 deprecates DSA, and ansible-core (2.22 included) still imports its DSA classes when the
+# SSH agent module loads. Every handler process would print the CryptographyDeprecationWarning once to the
+# container's console. Set before Ansible is imported, so it applies to every playbook run in this process.
+warnings.filterwarnings("ignore", message="DSA is deprecated")
 
 from ansible import context
 from ansible.executor.playbook_executor import PlaybookExecutor
